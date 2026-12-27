@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import CronJobs from './CronJobs';
+import RedisCli from './RedisCli';
 
 function formatCounter(name) {
   return name.replace(/_/g, ' ');
@@ -148,7 +150,7 @@ function CacheExplorer() {
   };
 
   return (
-    <div className="panel" style={{ gridColumn: '1 / -1' }}>
+    <div className="panel">
       <h2>Cache Explorer <span className="badge">GET / SETEX / TTL</span></h2>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
@@ -199,6 +201,42 @@ function CacheExplorer() {
 
 export default function App() {
   const [stats, setStats] = useState({ usedMemory: '0', peakMemory: '0', connectedClients: 0, leaderboardSize: 0 });
+  const [features, setFeatures] = useState({ redisCliEnabled: false, cronEnabled: false });
+  const [featureError, setFeatureError] = useState('');
+  const [adminToken, setAdminToken] = useState('');
+
+  const adminFetch = useCallback(async (url, options = {}) => {
+    const res = await fetch(url, {
+      ...options,
+      headers: { ...options.headers, 'X-Pulseboard-Authorization': `Bearer ${adminToken}` },
+    });
+    if (!res.ok) {
+      let message = `Request failed (${res.status})`;
+      try { message = (await res.json()).error || message; } catch {}
+      throw new Error(message);
+    }
+    return res;
+  }, [adminToken]);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/features');
+        if (!res.ok) throw new Error('Could not load feature configuration');
+        const data = await res.json();
+        if (active) {
+          setFeatures(data);
+          setFeatureError('');
+        }
+      } catch (err) {
+        if (active) setFeatureError(err.message);
+      }
+    };
+    load();
+    const timer = setInterval(load, 3000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     const load = async () => {
@@ -212,7 +250,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="header">
-        <div><h1>PulseBoard</h1><p>Real-time dashboard powered by Embr Cache (Valkey/Redis)</p></div>
+        <div><h1>PulseBoard</h1><p>Real-time Redis/Valkey dashboard on App Service Builder</p></div>
       </div>
 
       <div className="stats-bar">
@@ -227,7 +265,24 @@ export default function App() {
         <Counters />
       </div>
 
-      <CacheExplorer />
+      <div className="full-panels">
+        <CacheExplorer />
+        {(features.cronEnabled || features.redisCliEnabled) && (
+          <div className="panel">
+            <label>Admin token <input type="password" autoComplete="off" value={adminToken}
+              onChange={event => setAdminToken(event.target.value)} /></label>
+            <p>Stored in this page only. Use HTTPS for hosted access.</p>
+          </div>
+        )}
+        {features.cronEnabled && <CronJobs adminFetch={adminFetch} />}
+        {features.redisCliEnabled && <RedisCli adminFetch={adminFetch} />}
+        {(!features.cronEnabled || !features.redisCliEnabled) && (
+          <div className="panel">
+            <h2>Cron Engine / Redis CLI</h2>
+            <p>{featureError || `${!features.cronEnabled ? 'Cron is disabled or unavailable. ' : ''}${!features.redisCliEnabled ? 'Redis CLI is disabled. ' : ''}See the README for trusted use.`}</p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
