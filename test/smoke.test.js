@@ -66,6 +66,7 @@ test('single web server serves the UI and gates privileged APIs without Redis', 
       ENABLE_REDIS_CLI: 'false',
       ENABLE_CRON_ENGINE: 'false',
       REDIS_CONFIGURE_NOTIFICATIONS: 'false',
+      ADMIN_TOKEN: '',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -144,6 +145,7 @@ test('console opt-in leaves cron gated and blocks commands that disrupt the shar
       ...process.env, NODE_ENV: 'production', PORT: String(port),
       REDIS_URL: `redis://127.0.0.1:${unavailableRedis.address().port}`,
       ENABLE_ADMIN_FEATURES: 'false', ENABLE_REDIS_CLI: 'true', ENABLE_CRON_ENGINE: 'false',
+      ADMIN_TOKEN: 'a-test-token-with-at-least-32-characters',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -173,12 +175,55 @@ test('console opt-in leaves cron gated and blocks commands that disrupt the shar
   }
   assert.ok(ready, logs);
   assert.equal((await fetch(base + '/api/cron')).status, 403);
-  for (const command of ['AUTH test', 'SELECT 1', 'CLIENT KILL ID 1', 'SUBSCRIBE demo', 'QUIT']) {
+  const unauth = await fetch(base + '/api/redis-cli', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MS-CLIENT-PRINCIPAL-ID': 'spoof' },
+    body: JSON.stringify({ command: 'PING' }),
+  });
+  assert.equal(unauth.status, 401);
+  for (const command of ['AUTH test', 'SELECT 1', 'CLIENT KILL ID 1', 'SUBSCRIBE demo', 'QUIT', 'DEL demo:x', 'SET demo:x 1', 'KEYS *', 'FUNCTION LIST', 'MIGRATE x y z 0 1']) {
     const res = await fetch(base + '/api/redis-cli', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command }),
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer a-test-token-with-at-least-32-characters' }, body: JSON.stringify({ command }),
     });
     assert.equal(res.status, 200);
-    assert.match((await res.json()).error, /blocked for safety/);
+    assert.match((await res.json()).error, /not allowed/);
   }
   assert.equal(server.exitCode, null, logs);
+});
+
+test('enabled privileged features fail closed without an admin token', { timeout: 20000 }, async t => {
+  const unavailableRedis = net.createServer(socket => socket.destroy());
+  unavailableRedis.listen(0, '127.0.0.1');
+  await once(unavailableRedis, 'listening');
+  t.after(() => unavailableRedis.close());
+  const reservation = net.createServer();
+  reservation.listen(0, '127.0.0.1');
+  await once(reservation, 'listening');
+  const port = reservation.address().port;
+  await new Promise(resolve => reservation.close(resolve));
+  const server = spawn(process.execPath, ['server/index.js'], {
+    cwd: root,
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), ADMIN_TOKEN: '',
+      REDIS_URL: `redis://127.0.0.1:${unavailableRedis.address().port}`,
+      ENABLE_REDIS_CLI: 'true', ENABLE_CRON_ENGINE: 'true', ENABLE_ADMIN_FEATURES: 'false' },
+    stdio: 'ignore',
+  });
+  t.after(async () => {
+    if (server.exitCode === null) {
+      const exited = once(server, 'exit');
+      server.kill('SIGTERM');
+      await exited;
+    }
+  });
+  const base = `http://127.0.0.1:${port}`;
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try { await fetch(base + '/api/features'); ready = true; break; }
+    catch { await delay(50); }
+  }
+  assert.ok(ready);
+  for (const [endpoint, method] of [['/api/cron', 'GET'], ['/api/redis-cli', 'POST']]) {
+    const res = await fetch(base + endpoint, { method, headers: { Authorization: 'Bearer spoofed' } });
+    assert.equal(res.status, 403);
+    assert.match((await res.json()).error, /not configured/);
+  }
 });

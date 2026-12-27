@@ -1,14 +1,6 @@
 const router = require('express').Router();
 const { redis } = require('../cache');
-
-const BLOCKED_COMMANDS = new Set([
-  'FLUSHALL', 'FLUSHDB', 'SHUTDOWN', 'DEBUG', 'CONFIG',
-  'REPLICAOF', 'SLAVEOF', 'CLUSTER', 'BGSAVE', 'BGREWRITEAOF',
-  'SAVE', 'MONITOR', 'EVAL', 'EVALSHA', 'SCRIPT', 'MODULE',
-  'ACL', 'PSYNC', 'REPLCONF', 'WAIT', 'FAILOVER', 'SWAPDB',
-  'AUTH', 'HELLO', 'SELECT', 'QUIT', 'RESET', 'CLIENT',
-  'SUBSCRIBE', 'PSUBSCRIBE', 'SSUBSCRIBE', 'UNSUBSCRIBE', 'PUNSUBSCRIBE', 'SUNSUBSCRIBE',
-]);
+const { validateCommand } = require('../redisCliCommands');
 
 function parseCommandString(input) {
   const tokens = [];
@@ -46,12 +38,8 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ error: 'empty command' });
     }
 
-    const cmd = tokens[0].toUpperCase();
-    if (BLOCKED_COMMANDS.has(cmd)) {
-      return res.json({ result: null, error: `Command '${cmd}' is blocked for safety` });
-    }
-
-    const result = await redis.call(tokens[0], ...tokens.slice(1));
+    const args = validateCommand(tokens);
+    const result = await redis.call(...args);
     res.json({ result, error: null });
   } catch (err) {
     res.json({ result: null, error: err.message });

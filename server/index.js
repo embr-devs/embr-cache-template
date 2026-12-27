@@ -4,6 +4,7 @@ const errorHandler = require('./middleware/errorHandler');
 const { config, redisSub, initializeCache, initializeSubscriber, seedDemoData, enableKeyspaceNotifications } = require('./cache');
 const { startEngine } = require('./cron/engine');
 const { requestedFeatures } = require('./features');
+const { configured, authorized, requireAdmin } = require('./middleware/adminAuth');
 
 const app = express();
 const adminFeaturesEnabled = process.env.ENABLE_ADMIN_FEATURES === 'true';
@@ -19,12 +20,14 @@ app.use('/api/redis-cli', (req, res, next) => {
   if (!redisCliEnabled) {
     return res.status(403).json({ error: 'Redis CLI is disabled. See the README for trusted use.' });
   }
-  next();
+  requireAdmin(req, res, next);
 });
 app.use('/api/cron', (req, res, next) => {
   if (!cronRequested) {
     return res.status(403).json({ error: 'Cron is disabled. See the README for trusted use.' });
   }
+  if (!configured()) return res.status(403).json({ error: 'Admin access is not configured.' });
+  if (!authorized(req)) return res.status(401).json({ error: 'Admin authorization required.' });
   if (!cronEnabled) {
     return res.status(503).json({ error: 'Cron is unavailable; check server logs and Redis permissions.' });
   }
@@ -59,8 +62,9 @@ initializeCache().then(() => app.listen(PORT, '0.0.0.0', async () => {
   if (adminFeaturesEnabled && config.mode === 'managed-identity' && !cronRequested) {
     console.warn('Legacy admin flag enables only Redis CLI in managedRedis mode; cron requires ENABLE_CRON_ENGINE=true');
   }
-  if (cronRequested) {
-    console.warn('Cron enabled: restrict access to trusted users; jobs can execute shell and HTTP actions');
+  if (cronRequested && !configured()) console.warn('Cron disabled: ADMIN_TOKEN must contain at least 32 non-space ASCII characters');
+  if (cronRequested && configured()) {
+    console.warn('Cron enabled: only allowlisted scripts and vetted HTTPS targets can run');
     let subscriberAuth;
     try {
       subscriberAuth = await initializeSubscriber();

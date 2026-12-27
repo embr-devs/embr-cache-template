@@ -3,6 +3,8 @@ const crypto = require('crypto');
 const { redis } = require('../cache');
 const { secondsUntilNext, describeExpression } = require('../cron/parser');
 const { scheduleJob, TRIGGER_PREFIX, JOB_PREFIX, LOG_PREFIX } = require('../cron/engine');
+const { validateScript, validateHttpUrl } = require('../cron/actions');
+const { scanKeys } = require('../cache/scan');
 
 // Create a new cron job
 router.post('/', async (req, res, next) => {
@@ -14,6 +16,10 @@ router.post('/', async (req, res, next) => {
     if (!['http', 'script'].includes(actionType)) {
       return res.status(400).json({ error: 'actionType must be "http" or "script"' });
     }
+    try {
+      if (actionType === 'script') validateScript(action);
+      else validateHttpUrl(action);
+    } catch (err) { return res.status(400).json({ error: err.message }); }
 
     // Validate cron expression
     try { secondsUntilNext(expression); } catch (err) {
@@ -33,10 +39,9 @@ router.post('/', async (req, res, next) => {
 // List all cron jobs
 router.get('/', async (req, res, next) => {
   try {
-    const keys = await redis.keys(JOB_PREFIX + '*');
     const jobs = [];
 
-    for (const key of keys) {
+    for await (const keys of scanKeys(redis, JOB_PREFIX + '*')) for (const key of keys) {
       const id = key.slice(JOB_PREFIX.length);
       const job = await redis.hgetall(key);
       const ttl = await redis.ttl(TRIGGER_PREFIX + id);

@@ -20,14 +20,18 @@ function formatDuration(seconds) {
   return h + 'h ' + m + 'm';
 }
 
-function JobLogs({ jobId }) {
+function JobLogs({ jobId, adminFetch }) {
   const [logs, setLogs] = useState([]);
   const [visible, setVisible] = useState(false);
+  const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/cron/' + jobId + '/logs');
-    setLogs(await res.json());
-  }, [jobId]);
+    try {
+      const res = await adminFetch('/api/cron/' + jobId + '/logs');
+      setLogs(await res.json());
+      setError('');
+    } catch (err) { setLogs([]); setError(err.message); }
+  }, [jobId, adminFetch]);
 
   useEffect(() => { if (visible) load(); }, [visible, load]);
 
@@ -38,6 +42,7 @@ function JobLogs({ jobId }) {
       </button>
       {visible && (
         <div className="cron-logs">
+          {error && <div role="alert">{error}</div>}
           {logs.length === 0 ? <div className="empty" style={{ padding: 8 }}>No executions yet</div> : logs.map((log, i) => (
             <div key={i} className={'cron-log-entry ' + (log.success ? 'success' : 'fail')}>
               <span className="cron-log-time">{new Date(log.timestamp).toLocaleTimeString()}</span>
@@ -52,7 +57,7 @@ function JobLogs({ jobId }) {
   );
 }
 
-export default function CronJobs() {
+export default function CronJobs({ adminFetch }) {
   const [jobs, setJobs] = useState([]);
   const [name, setName] = useState('');
   const [expression, setExpression] = useState('* * * * *');
@@ -63,9 +68,12 @@ export default function CronJobs() {
   const [error, setError] = useState('');
 
   const loadJobs = useCallback(async () => {
-    const res = await fetch('/api/cron');
-    setJobs(await res.json());
-  }, []);
+    try {
+      const res = await adminFetch('/api/cron');
+      setJobs(await res.json());
+      setError('');
+    } catch (err) { setJobs([]); setError(err.message); }
+  }, [adminFetch]);
 
   useEffect(() => { loadJobs(); const t = setInterval(loadJobs, 5000); return () => clearInterval(t); }, [loadJobs]);
 
@@ -75,25 +83,27 @@ export default function CronJobs() {
     const expr = preset === '' ? customExpr : expression;
     if (!expr) { setError('Cron expression is required'); return; }
 
-    const res = await fetch('/api/cron', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, expression: expr, actionType, action }),
-    });
-    const data = await res.json();
-    if (data.error) { setError(data.error); return; }
-    setName(''); setAction(''); setCustomExpr('');
-    loadJobs();
+    try {
+      const res = await adminFetch('/api/cron', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, expression: expr, actionType, action }),
+      });
+      const data = await res.json();
+      if (data.error) { setError(data.error); return; }
+      setName(''); setAction(''); setCustomExpr('');
+      loadJobs();
+    } catch (err) { setError(err.message); }
   };
 
   const toggleJob = async (id) => {
-    await fetch('/api/cron/' + id + '/toggle', { method: 'POST' });
-    loadJobs();
+    try { await adminFetch('/api/cron/' + id + '/toggle', { method: 'POST' }); loadJobs(); }
+    catch (err) { setError(err.message); }
   };
 
   const deleteJob = async (id) => {
-    await fetch('/api/cron/' + id, { method: 'DELETE' });
-    loadJobs();
+    try { await adminFetch('/api/cron/' + id, { method: 'DELETE' }); loadJobs(); }
+    catch (err) { setError(err.message); }
   };
 
   return (
@@ -117,7 +127,7 @@ export default function CronJobs() {
             <option value="http">HTTP</option>
             <option value="script">Script</option>
           </select>
-          <input placeholder={actionType === 'http' ? 'https://example.com/webhook' : 'echo "hello"'}
+          <input placeholder={actionType === 'http' ? 'https://example.com/webhook' : 'log-datetime'}
             value={action} onChange={(e) => setAction(e.target.value)} style={{ flex: 2 }} />
           <button className="btn btn-primary" onClick={createJob}>Create</button>
         </div>
@@ -153,7 +163,7 @@ export default function CronJobs() {
                 }
               </div>
               <div className="cron-job-actions">
-                <JobLogs jobId={job.id} />
+                <JobLogs jobId={job.id} adminFetch={adminFetch} />
                 <button className="btn btn-ghost btn-sm" onClick={() => toggleJob(job.id)}>
                   {job.enabled === 'true' ? 'Pause' : 'Resume'}
                 </button>

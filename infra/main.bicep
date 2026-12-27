@@ -15,7 +15,7 @@ param cacheLocation string = 'westus2'
 @description('Azure Managed Redis SKU. Check capacity and pricing; no automatic larger-SKU fallback.')
 param cacheSku string = 'Balanced_B0'
 
-@description('Grant additional Redis permissions for explicitly enabled cron. Restrict app visitors first; cron can execute shell commands.')
+@description('Grant additional Redis permissions for explicitly enabled cron. Restrict app visitors first.')
 param enableCronPermissions bool = false
 
 @description('Redis keyspace notification types for the new database. Defaults to Ex when cron permissions are enabled, otherwise disabled.')

@@ -203,6 +203,20 @@ export default function App() {
   const [stats, setStats] = useState({ usedMemory: '0', peakMemory: '0', connectedClients: 0, leaderboardSize: 0 });
   const [features, setFeatures] = useState({ redisCliEnabled: false, cronEnabled: false });
   const [featureError, setFeatureError] = useState('');
+  const [adminToken, setAdminToken] = useState('');
+
+  const adminFetch = useCallback(async (url, options = {}) => {
+    const res = await fetch(url, {
+      ...options,
+      headers: { ...options.headers, 'X-Pulseboard-Authorization': `Bearer ${adminToken}` },
+    });
+    if (!res.ok) {
+      let message = `Request failed (${res.status})`;
+      try { message = (await res.json()).error || message; } catch {}
+      throw new Error(message);
+    }
+    return res;
+  }, [adminToken]);
 
   useEffect(() => {
     let active = true;
@@ -253,8 +267,15 @@ export default function App() {
 
       <div className="full-panels">
         <CacheExplorer />
-        {features.cronEnabled && <CronJobs />}
-        {features.redisCliEnabled && <RedisCli />}
+        {(features.cronEnabled || features.redisCliEnabled) && (
+          <div className="panel">
+            <label>Admin token <input type="password" autoComplete="off" value={adminToken}
+              onChange={event => setAdminToken(event.target.value)} /></label>
+            <p>Stored in this page only. Use HTTPS for hosted access.</p>
+          </div>
+        )}
+        {features.cronEnabled && <CronJobs adminFetch={adminFetch} />}
+        {features.redisCliEnabled && <RedisCli adminFetch={adminFetch} />}
         {(!features.cronEnabled || !features.redisCliEnabled) && (
           <div className="panel">
             <h2>Cron Engine / Redis CLI</h2>

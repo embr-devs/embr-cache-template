@@ -1,5 +1,6 @@
 const router = require('express').Router();
 const { redis } = require('../cache');
+const { scanKeys } = require('../cache/scan');
 
 // Demo: set a key with TTL
 router.post('/set', async (req, res, next) => {
@@ -30,11 +31,14 @@ router.get('/get/:key', async (req, res, next) => {
 // Demo: list all demo keys
 router.get('/keys', async (req, res, next) => {
   try {
-    const keys = await redis.keys('demo:*');
     const entries = [];
-    for (const key of keys.slice(0, 50)) {
-      const [value, ttl] = await Promise.all([redis.get(key), redis.ttl(key)]);
-      entries.push({ key, value, ttl });
+    for await (const keys of scanKeys(redis, 'demo:*')) {
+      for (const key of keys) {
+        const [value, ttl] = await Promise.all([redis.get(key), redis.ttl(key)]);
+        entries.push({ key, value, ttl });
+        if (entries.length >= 50) break;
+      }
+      if (entries.length >= 50) break;
     }
     res.json(entries);
   } catch (err) { next(err); }
@@ -43,9 +47,11 @@ router.get('/keys', async (req, res, next) => {
 // Demo: flush demo keys only
 router.post('/flush', async (req, res, next) => {
   try {
-    const keys = await redis.keys('demo:*');
-    if (keys.length > 0) await redis.del(...keys);
-    res.json({ flushed: keys.length });
+    const keys = new Set();
+    for await (const batch of scanKeys(redis, 'demo:*')) for (const key of batch) keys.add(key);
+    const all = [...keys];
+    for (let i = 0; i < all.length; i += 100) await redis.del(...all.slice(i, i + 100));
+    res.json({ flushed: all.length });
   } catch (err) { next(err); }
 });
 

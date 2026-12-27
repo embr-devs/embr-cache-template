@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 
-export default function RedisCli() {
+export default function RedisCli({ adminFetch }) {
   const [input, setInput] = useState('');
   const [history, setHistory] = useState([]);
   const [cmdHistory, setCmdHistory] = useState([]);
@@ -28,7 +28,7 @@ export default function RedisCli() {
     }
 
     try {
-      const res = await fetch('/api/redis-cli', {
+      const res = await adminFetch('/api/redis-cli', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: cmd }),
@@ -42,7 +42,7 @@ export default function RedisCli() {
         setHistory(prev => [...prev, { type: 'result', text: formatted }]);
       }
     } catch (err) {
-      setHistory(prev => [...prev, { type: 'error', text: 'Network error: ' + err.message }]);
+      setHistory(prev => [...prev, { type: 'error', text: err.message }]);
     }
   };
 
@@ -87,7 +87,7 @@ export default function RedisCli() {
       <div className="redis-cli-terminal" onClick={() => inputRef.current?.focus()}>
         <div className="redis-cli-output">
           {history.length === 0 && (
-            <div className="redis-cli-hint">Type a Redis command and press Enter. Try: PING, KEYS *, INFO server, CLEAR</div>
+            <div className="redis-cli-hint">Read-only commands: try PING, GET demo:key, SCAN 0 MATCH demo:* COUNT 50, INFO, CLEAR</div>
           )}
           {history.map((entry, i) => (
             <div key={i} className={'redis-cli-line ' + entry.type}>

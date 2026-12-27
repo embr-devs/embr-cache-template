@@ -1,6 +1,7 @@
-const { exec } = require('child_process');
 const { redis, redisSub } = require('../cache');
 const { secondsUntilNext } = require('./parser');
+const { scanKeys } = require('../cache/scan');
+const { runScript, runHttp } = require('./actions');
 
 const TRIGGER_PREFIX = 'cron:trigger:';
 const JOB_PREFIX = 'cron:job:';
@@ -18,24 +19,12 @@ async function executeJob(jobId) {
 
   try {
     if (job.actionType === 'http') {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30000);
-      try {
-        const res = await fetch(job.action, { method: 'PUT', signal: controller.signal });
-        output = `HTTP ${res.status} ${res.statusText}`;
-        success = res.ok;
-      } finally {
-        clearTimeout(timeout);
-      }
-    } else if (job.actionType === 'script') {
-      output = await new Promise((resolve, reject) => {
-        exec(job.action, { timeout: 30000, maxBuffer: 1024 * 100 }, (err, stdout, stderr) => {
-          if (err) reject(new Error(stderr || err.message));
-          else resolve(stdout.trim().substring(0, 500));
-        });
-      });
+      output = await runHttp(job.action);
       success = true;
-    }
+    } else if (job.actionType === 'script') {
+      output = await runScript(job.action);
+      success = true;
+    } else throw new Error('Unsupported cron action.');
   } catch (err) {
     output = err.message;
     success = false;
@@ -80,10 +69,8 @@ async function handleExpiration(expiredKey) {
 }
 
 async function restoreJobs() {
-  const keys = await redis.keys(JOB_PREFIX + '*');
   let restored = 0;
-
-  for (const key of keys) {
+  for await (const keys of scanKeys(redis, JOB_PREFIX + '*')) for (const key of keys) {
     const jobId = key.slice(JOB_PREFIX.length);
     const job = await redis.hgetall(key);
     if (job.enabled === 'false') continue;

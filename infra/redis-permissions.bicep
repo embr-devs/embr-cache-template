@@ -18,7 +18,7 @@ resource access 'Microsoft.Cache/redisEnterprise/databases/accessPolicyAssignmen
   name: 'pulseboard'
   properties: {
     accessPolicyName: 'default'
-    accessString: '+ping +echo +auth +hello +client|setinfo +client|setname +info +exists +get +set +setex +ttl +incr +del +keys +type +pttl +zadd +zrevrange +zrevrank +zincrby +zrem +zcard ~leaderboard ~counter:* ~demo:*${enableCronPermissions ? ' +subscribe +unsubscribe +hgetall +hset +lpush +ltrim +lrange ~cron:* &__keyevent@0__:expired' : ''}'
+    accessString: '+ping +echo +auth +hello +client|setinfo +client|setname +info +exists +get +set +setex +ttl +incr +del +scan +type +pttl +strlen +zadd +zrevrange +zrevrank +zincrby +zrem +zcard ~leaderboard ~counter:* ~demo:*${enableCronPermissions ? ' +subscribe +unsubscribe +hgetall +hset +lpush +ltrim +lrange ~cron:* &__keyevent@0__:expired' : ''}'
     user: {
       objectId: principalId
     }
